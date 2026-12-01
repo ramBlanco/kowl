@@ -34,6 +34,51 @@ detección de clusters de Amazon EKS y soporte para clusters locales k3d.
 
 ## Uso
 
+### Instalar desde GitHub Releases
+
+Descargá la última versión desde la sección
+[Releases](https://github.com/ramBlanco/kowl/releases) del
+repositorio. En **Assets**, elegí el archivo que corresponda a tu sistema:
+
+| Sistema | Archivo |
+| --- | --- |
+| Linux x86-64 | `kowl_<versión>_linux_amd64.tar.gz` |
+| Linux ARM64 | `kowl_<versión>_linux_arm64.tar.gz` |
+| macOS Intel | `kowl_<versión>_darwin_amd64.tar.gz` |
+| macOS Apple Silicon | `kowl_<versión>_darwin_arm64.tar.gz` |
+| Windows x86-64 | `kowl_<versión>_windows_amd64.tar.gz` |
+
+Reemplazá `<versión>` por la etiqueta de la release, por ejemplo
+`v0.1.0`. El archivo `checksums.txt` contiene las sumas SHA-256 de los
+paquetes para verificar la descarga.
+
+En Linux o macOS, descomprimí el paquete y ejecutá el binario:
+
+```sh
+tar -xzf kowl_v0.1.0_linux_amd64.tar.gz
+chmod +x kowl_v0.1.0_linux_amd64
+./kowl_v0.1.0_linux_amd64
+```
+
+En macOS Apple Silicon usá el paquete `darwin_arm64`; en Mac Intel,
+`darwin_amd64`. En Windows, extraé el `.tar.gz` con una herramienta
+compatible y ejecutá el archivo `.exe` desde PowerShell o CMD.
+
+La aplicación usa el `kubeconfig` habitual (`$KUBECONFIG` o
+`~/.kube/config`). También podés indicar el archivo, contexto o namespace
+explícitamente:
+
+```sh
+./kowl_v0.1.0_linux_amd64 \
+  --kubeconfig ~/.kube/config \
+  --cluster NOMBRE_DEL_CONTEXTO \
+  --namespace default
+```
+
+Consultá las opciones disponibles con `./kowl_v0.1.0_linux_amd64 --help`.
+
+### Ejecutar desde el código fuente
+
 Ejecutá el programa desde una terminal interactiva. La aplicación
 permite navegar entre pods, consultar sus logs y abrir la descripción de
 un pod utilizando los atajos de teclado indicados a continuación.

@@ -24,5 +24,3 @@ Primera versión publicable de kowl.
 
 - Formato de la información de pods, contenedores y eventos.
 - Compilación y análisis estático del proyecto.
-
-[v0.1.0]: https://github.com/
