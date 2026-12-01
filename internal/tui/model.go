@@ -1,0 +1,282 @@
+package tui
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/charmbracelet/bubbles/list"
+	"github.com/charmbracelet/bubbles/spinner"
+	"github.com/charmbracelet/bubbles/table"
+	"github.com/charmbracelet/bubbles/viewport"
+	tea "github.com/charmbracelet/bubbletea"
+
+	"kowl/internal/kube"
+)
+
+type view int
+
+const (
+	viewPods view = iota
+	viewPicker
+	viewText
+)
+
+type textKind int
+
+const (
+	textLogs textKind = iota
+	textDescribe
+)
+
+type Model struct {
+	client    *kube.Client
+	namespace string
+
+	view view
+	pods []kube.Pod
+
+	table   table.Model
+	picker  list.Model
+	text    viewport.Model
+	spinner spinner.Model
+
+	pickKind    pickKind
+	textKind    textKind
+	textPod     kube.Pod
+	textLoading bool
+
+	textUpdated time.Time
+
+	following    bool
+	followGen    int
+	followCh     <-chan string
+	followCancel context.CancelFunc
+	logLines     []string
+
+	loading   bool
+	loadLabel string
+	err       error
+	width     int
+	height    int
+}
+
+func New(client *kube.Client, namespace string) Model {
+	t := table.New(table.WithFocused(true))
+
+	t.SetStyles(table.Styles{
+		Header:   headerStyle,
+		Cell:     table.DefaultStyles().Cell,
+		Selected: selectedStyle,
+	})
+
+	s := spinner.New()
+	s.Spinner = spinner.Dot
+	if namespace == "" {
+		namespace = allNamespaces
+	}
+	m := Model{
+		client:    client,
+		namespace: namespace,
+		view:      viewPods,
+		table:     t,
+		spinner:   s,
+		width:     80,
+		height:    24,
+	}
+	m.resize(80, 24)
+	return m
+}
+
+func (m Model) Init() tea.Cmd {
+	return tea.Batch(m.spinner.Tick, m.loadPods())
+}
+
+func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	switch msg := msg.(type) {
+	case tea.WindowSizeMsg:
+		m.resize(msg.Width, msg.Height)
+		return m, nil
+	case spinner.TickMsg:
+		var cmd tea.Cmd
+		m.spinner, cmd = m.spinner.Update(msg)
+		if m.loading || m.textLoading {
+			return m, cmd
+		}
+		return m, cmd
+	case podsLoadedMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.err = msg.err
+		} else {
+			m.err = nil
+			m.setPods(msg.pods)
+		}
+		return m, nil
+	case itemsLoadedMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.err = msg.err
+			return m, nil
+		}
+		m.err = nil
+		items := make([]list.Item, 0, len(msg.items))
+		for _, it := range msg.items {
+			items = append(items, item{value: it.value, label: it.label})
+		}
+		m.picker.SetItems(items)
+		return m, nil
+	case textLoadedMsg:
+		m.textLoading = false
+		if msg.err != nil {
+			m.err = msg.err
+		} else {
+			m.err = nil
+			m.text.SetContent(msg.content)
+			m.text.GotoTop()
+			m.textUpdated = time.Now()
+		}
+		return m, nil
+	case clusterSwitchedMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.err = msg.err
+			m.view = viewPods
+		} else {
+			m.client = msg.client
+			m.namespace = allNamespaces
+			m.view = viewPods
+			m.err = nil
+			return m, m.loadPods()
+		}
+		return m, nil
+	case followStartedMsg:
+		if msg.gen != m.followGen {
+			return m, nil
+		}
+		if msg.err != nil {
+			if m.followCancel != nil {
+				m.followCancel()
+				m.followCancel = nil
+			}
+			m.following = false
+			m.err = msg.err
+			return m, nil
+		}
+		m.followCh = msg.ch
+		m.following = true
+		return m, waitForLogLines(msg.gen, msg.ch)
+	case logLinesMsg:
+		if msg.gen != m.followGen {
+			return m, nil
+		}
+		m.logLines = append(m.logLines, msg.lines...)
+		m.text.SetContent(strings.Join(m.logLines, "\n"))
+		m.text.GotoBottom()
+		if msg.closed {
+			m.following = false
+			m.followCh = nil
+		} else if m.following {
+			return m, waitForLogLines(msg.gen, m.followCh)
+		}
+		return m, nil
+	case tea.KeyMsg:
+		return m.updateKey(msg)
+	}
+
+	switch m.view {
+	case viewPods:
+		var cmd tea.Cmd
+		m.table, cmd = m.table.Update(msg)
+		return m, cmd
+	case viewPicker:
+		var cmd tea.Cmd
+		m.picker, cmd = m.picker.Update(msg)
+		return m, cmd
+	case viewText:
+		var cmd tea.Cmd
+		m.text, cmd = m.text.Update(msg)
+		return m, cmd
+	}
+	return m, nil
+}
+
+func (m Model) View() string {
+	var b strings.Builder
+	switch m.view {
+	case viewPods:
+		cluster := m.client.ClusterInfo
+		clusterName := cluster.ID
+		if cluster.Name != "" {
+			clusterName = cluster.Name
+		}
+		marker := ""
+		if cluster.EKS {
+			marker = " · EKS " + cluster.Region
+		} else if cluster.K3D {
+			marker = " · k3d local"
+		}
+		fmt.Fprintf(&b, "%s\n", titleStyle.Render("kowl  /  "+clusterName+marker))
+		fmt.Fprintf(&b, "Namespace: %s\n\n", m.namespace)
+		if m.loading {
+			fmt.Fprintf(&b, "%s Cargando pods…\n", m.spinner.View())
+		} else {
+			b.WriteString(m.table.View())
+			if len(m.pods) == 0 && m.err == nil {
+				b.WriteString("\nNo hay pods en este namespace.\n")
+			}
+		}
+		if m.err != nil {
+			fmt.Fprintf(&b, "\n%s\n", errStyle.Render(m.err.Error()))
+		}
+		b.WriteString("\n" + helpStyle.Render("↑/↓ navegar  l logs  d detalle  n namespace  c cluster  r actualizar  q salir"))
+	case viewPicker:
+		title := "Seleccionar namespace"
+		if m.pickKind == pickCluster {
+			title = "Seleccionar cluster"
+		}
+		fmt.Fprintf(&b, "%s\n\n%s", titleStyle.Render(title), m.picker.View())
+		b.WriteString("\n" + helpStyle.Render("↑/↓ mover  / filtrar  enter elegir  esc volver"))
+	case viewText:
+		title := "Detalle"
+		if m.textKind == textLogs {
+			title = "Logs · " + m.textPod.Namespace + "/" + m.textPod.Name
+			if m.following {
+				title += " · siguiendo"
+			}
+		}
+		fmt.Fprintf(&b, "%s\n\n", titleStyle.Render(title))
+		if m.textLoading {
+			fmt.Fprintf(&b, "%s Cargando…\n", m.spinner.View())
+		} else {
+			b.WriteString(m.text.View())
+		}
+		if m.err != nil {
+			fmt.Fprintf(&b, "\n%s\n", errStyle.Render(m.err.Error()))
+		}
+		help := "↑/↓ mover  pgup/pgdn página  r recargar  esc/q volver"
+		if m.textKind == textLogs {
+			help += "  f seguir/detener"
+		}
+		b.WriteString("\n" + helpStyle.Render(help))
+	}
+	return b.String()
+}
+
+func (m *Model) selectedPod() (kube.Pod, bool) {
+	row := m.table.SelectedRow()
+	if len(row) == 0 {
+		return kube.Pod{}, false
+	}
+	for _, pod := range m.pods {
+		name := pod.Name
+		if m.namespace == allNamespaces {
+			name = pod.Namespace + "/" + pod.Name
+		}
+		if name == row[0] {
+			return pod, true
+		}
+	}
+	return kube.Pod{}, false
+}

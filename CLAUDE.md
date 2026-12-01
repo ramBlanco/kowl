@@ -1,0 +1,1 @@
+kowl is a Go Tui to list a manage kubernetes pods (target: EKS on AWS, k3d local) Module `kowl`. User-facing text is in Spanish. See `README.md` for keybindings and TUI flow.
