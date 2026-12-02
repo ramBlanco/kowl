@@ -37,6 +37,37 @@ detección de clusters de Amazon EKS y soporte para clusters locales k3d.
 
 ## Uso
 
+### Instalación rápida en Linux o macOS
+
+El instalador descarga la última release compatible con tu sistema y
+arquitectura, comprueba el SHA-256 publicado y la instala en `~/.local/bin`
+sin requerir `sudo`:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSLo install.sh \
+  https://raw.githubusercontent.com/ramBlanco/kowl/master/install.sh
+less install.sh
+sh install.sh
+```
+
+También podés ejecutar el script directamente después de revisarlo:
+
+```sh
+curl --proto '=https' --tlsv1.2 -fsSL \
+  https://raw.githubusercontent.com/ramBlanco/kowl/master/install.sh | sh
+```
+
+Para instalar una versión o ruta específica:
+
+```sh
+sh install.sh --version v0.2.0 --install-dir "$HOME/.local/bin"
+```
+
+El instalador solo cubre Linux y macOS. No eleva privilegios; si elegís una
+ruta protegida, debes crearla y otorgarle permisos previamente. Los checksums
+verifican la integridad del archivo frente al checksum publicado en GitHub,
+pero no constituyen una firma criptográfica independiente.
+
 ### Instalar desde GitHub Releases
 
 Descargá la última versión desde la sección
