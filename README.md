@@ -44,23 +44,14 @@ arquitectura, comprueba el SHA-256 publicado y la instala en `~/.local/bin`
 sin requerir `sudo`:
 
 ```sh
-curl --proto '=https' --tlsv1.2 -fsSLo install.sh \
-  https://raw.githubusercontent.com/ramBlanco/kowl/master/install.sh
-less install.sh
-sh install.sh
-```
-
-También podés ejecutar el script directamente después de revisarlo:
-
-```sh
-curl --proto '=https' --tlsv1.2 -fsSL \
-  https://raw.githubusercontent.com/ramBlanco/kowl/master/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/ramBlanco/kowl/main/install.sh | sh
 ```
 
 Para instalar una versión o ruta específica:
 
 ```sh
-sh install.sh --version v0.2.0 --install-dir "$HOME/.local/bin"
+curl -fsSL https://raw.githubusercontent.com/ramBlanco/kowl/main/install.sh \
+  | sh -s -- --version v0.2.0 --install-dir "$HOME/.local/bin"
 ```
 
 El instalador solo cubre Linux y macOS. No eleva privilegios; si elegís una
