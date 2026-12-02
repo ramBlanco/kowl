@@ -2,6 +2,12 @@
 
 Los cambios importantes de kowl se documentan en este archivo.
 
+## [v0.3.1] - 2026-12-02
+
+### Corregido
+
+- SIGWINCH ahora se registra únicamente en Unix mediante un archivo específico de plataforma. En Windows, donde esa señal no existe, el exec conserva el tamaño inicial del terminal.
+
 ## [v0.3.0] - 2026-12-02
 
 ### Añadido

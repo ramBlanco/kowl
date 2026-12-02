@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/charmbracelet/bubbles/table"
@@ -154,8 +152,7 @@ func (c *execCommand) Run() error {
 	}
 	queue.update(remotecommand.TerminalSize{Width: uint16(width), Height: uint16(height)})
 	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, syscall.SIGWINCH)
-	defer signal.Stop(signals)
+	watchTerminalResize(signals)
 	watchDone := make(chan struct{})
 	go func() {
 		defer close(watchDone)
@@ -188,6 +185,10 @@ func (c *execCommand) Run() error {
 		return fmt.Errorf("sesión exec (%s): %w", c.header(), err)
 	}
 	return nil
+}
+
+func watchTerminalResize(signals chan<- os.Signal) {
+	signalNotifyResize(signals)
 }
 
 func (c *execCommand) header() string {
