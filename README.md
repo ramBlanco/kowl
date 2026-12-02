@@ -1,3 +1,6 @@
+<img width="1408" height="768" alt="Kowl_8qu4e8qu4e8qu4e8" src="https://github.com/user-attachments/assets/17272312-3753-4f14-a372-70e80d8a495b" />
+
+
 # kowl
 
 **kowl** es una herramienta de terminal (TUI) escrita en Go para
