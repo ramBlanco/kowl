@@ -72,3 +72,19 @@ estado, los mensajes, los comandos y la presentación.
 Se utiliza **un archivo por responsabilidad** dentro de cada paquete. Se
 crea un archivo nuevo cuando aparece una responsabilidad que no encaja
 en los existentes.
+
+## Identidad visual
+
+Paleta de colores:
+
+  Midnight Navy: #0B1020
+  Electric Violet: #8B5CF6
+  Neon Cyan: #22D3EE
+  Emerald Green: #34D399
+  Soft White: #F8FAFC 
+
+Utiliza fondos oscuros como entorno visual principal.
+
+La iluminación debe ser sutil, con toques de neón controlados y degradados suaves. 
+
+Para mas informacion sobre los estilos revisar el STYLE.md

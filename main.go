@@ -8,6 +8,7 @@ import (
 
 	"kowl/internal/kube"
 	"kowl/internal/tui"
+	appversion "kowl/internal/version"
 
 	tea "github.com/charmbracelet/bubbletea"
 )
@@ -20,6 +21,7 @@ func main() {
 }
 
 func run() error {
+	showVersion := flag.Bool("version", false, "mostrar la versión de kowl")
 	kubeconfig := flag.String("kubeconfig", "", "ruta al kubeconfig (por defecto $KUBECONFIG o ~/.kube/config)")
 	cluster := flag.String("cluster", "", "cluster del kubeconfig a usar (por defecto el actual)")
 	namespaces := flag.String("namespace", "", "namespace a listar (por defecto todos)")
@@ -31,6 +33,11 @@ func run() error {
 	}
 
 	flag.Parse()
+
+	if *showVersion {
+		fmt.Printf("kowl %s\n", appversion.Value)
+		return nil
+	}
 
 	client, err := kube.NewClient(*kubeconfig, *cluster)
 	if err != nil {

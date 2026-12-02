@@ -2,6 +2,18 @@
 
 Los cambios importantes de kowl se documentan en este archivo.
 
+## [v0.2.0] - 2026-12-01
+
+### Añadido
+
+- Opción `--version` para mostrar la versión de la aplicación.
+- Versión visible en el encabezado de la TUI.
+- Inyección automática de la versión desde el tag al compilar releases con
+  GitHub Actions.
+- Mascota de búho en caracteres en el encabezado de la vista de pods.
+- Colores de la TUI alineados con la identidad visual de KOWL definida en
+  `STYLE.md`.
+
 ## [v0.1.0] - 2026-12-01
 
 Primera versión publicable de kowl.

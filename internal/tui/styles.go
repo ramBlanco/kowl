@@ -6,14 +6,16 @@ import (
 )
 
 var (
-	titleStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("81"))
-	helpStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("245"))
-	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("9")).Bold(true)
+	titleStyle  = lipgloss.NewStyle().Bold(true).Foreground(lipgloss.Color("#22D3EE"))
+	helpStyle   = lipgloss.NewStyle().Foreground(lipgloss.Color("#F8FAFC"))
+	errStyle    = lipgloss.NewStyle().Foreground(lipgloss.Color("#34D399")).Bold(true)
 	headerStyle = table.DefaultStyles().Header.
 			BorderStyle(lipgloss.NormalBorder()).
 			BorderBottom(true).
+			BorderForeground(lipgloss.Color("#8B5CF6")).
+			Foreground(lipgloss.Color("#22D3EE")).
 			Bold(true)
 	selectedStyle = table.DefaultStyles().Selected.
-			Foreground(lipgloss.Color("229")).
-			Background(lipgloss.Color("57"))
+			Foreground(lipgloss.Color("#F8FAFC")).
+			Background(lipgloss.Color("#8B5CF6"))
 )

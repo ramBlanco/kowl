@@ -13,6 +13,7 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 
 	"kowl/internal/kube"
+	appversion "kowl/internal/version"
 )
 
 type view int
@@ -217,7 +218,7 @@ func (m Model) View() string {
 		} else if cluster.K3D {
 			marker = " · k3d local"
 		}
-		fmt.Fprintf(&b, "%s\n", titleStyle.Render("kowl  /  "+clusterName+marker))
+		fmt.Fprintf(&b, "%s  %s\n", mascotView(), titleStyle.Render("kowl "+appversion.Value+"  /  "+clusterName+marker))
 		fmt.Fprintf(&b, "Namespace: %s\n\n", m.namespace)
 		if m.loading {
 			fmt.Fprintf(&b, "%s Cargando pods…\n", m.spinner.View())
