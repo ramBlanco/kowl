@@ -33,3 +33,13 @@ type logLinesMsg struct {
 	lines  []string
 	closed bool
 }
+
+type execContainersMsg struct {
+	pod        kube.Pod
+	containers []kube.Container
+	err        error
+}
+
+type execFinishedMsg struct {
+	err error
+}

@@ -3,10 +3,16 @@ package tui
 import (
 	"context"
 	"fmt"
+	"io"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/charmbracelet/bubbles/table"
 	tea "github.com/charmbracelet/bubbletea"
+	"golang.org/x/term"
+	"k8s.io/client-go/tools/remotecommand"
 	"kowl/internal/kube"
 )
 
@@ -72,6 +78,160 @@ func (m Model) startFollow(ctx context.Context, gen int) tea.Cmd {
 	return func() tea.Msg {
 		ch, err := client.FollowLogs(ctx, pod.Namespace, pod.Name, 500)
 		return followStartedMsg{gen: gen, ch: ch, err: err}
+	}
+}
+
+func (m Model) loadExecContainers(pod kube.Pod) tea.Cmd {
+	client := m.client
+	return func() tea.Msg {
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		corePod, err := client.Pod(ctx, pod.Namespace, pod.Name)
+		if err != nil {
+			return execContainersMsg{pod: pod, err: err}
+		}
+		if corePod.Status.Phase != "Running" {
+			return execContainersMsg{pod: pod, err: fmt.Errorf("el pod no está Running (estado: %s)", corePod.Status.Phase)}
+		}
+		return execContainersMsg{pod: pod, containers: kube.SelectableContainers(corePod)}
+	}
+}
+
+func (m Model) startExec(pod kube.Pod, container string) tea.Cmd {
+	client, cluster := m.client, m.client.ClusterInfo
+	clusterName := cluster.Name
+	if clusterName == "" {
+		clusterName = cluster.ID
+	}
+	if clusterName == "" {
+		clusterName = "cluster actual"
+	}
+	return tea.Exec(&execCommand{
+		client:    client,
+		pod:       pod,
+		container: container,
+		cluster:   clusterName,
+	}, func(err error) tea.Msg {
+		return execFinishedMsg{err: err}
+	})
+}
+
+type execCommand struct {
+	client    *kube.Client
+	pod       kube.Pod
+	container string
+	cluster   string
+}
+
+func (c *execCommand) Run() error {
+	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return fmt.Errorf("exec interactivo requiere una terminal (TTY)")
+	}
+	width, height, err := term.GetSize(fd)
+	if err != nil || width < 1 || height < 1 {
+		width, height = 80, 24
+	}
+	fmt.Fprint(os.Stdout, "\x1b[?1049h\x1b[?2004l")
+	oldState, err := term.MakeRaw(fd)
+	if err != nil {
+		fmt.Fprint(os.Stdout, "\x1b[?1049l\x1b[?25h\x1b[?2004h")
+		return fmt.Errorf("activando modo terminal: %w", err)
+	}
+	defer func() {
+		_ = term.Restore(fd, oldState)
+		fmt.Fprint(os.Stdout, "\x1b[?1049l\x1b[?25h\x1b[?2004h")
+	}()
+	fmt.Fprintf(os.Stdout,
+		"\x1b[38;5;45mKowl Exec\x1b[0m · Cluster: %s · Namespace: %s · Pod: %s · Container: %s\r\n"+
+			"\x1b[38;5;245mCtrl+D salir · Ctrl+C interrumpir el proceso remoto\x1b[0m\r\n\r\n",
+		c.cluster, c.pod.Namespace, c.pod.Name, c.container)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	queue := &terminalSizeQueue{
+		sizes: make(chan remotecommand.TerminalSize, 1),
+		done:  make(chan struct{}),
+	}
+	queue.update(remotecommand.TerminalSize{Width: uint16(width), Height: uint16(height)})
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, syscall.SIGWINCH)
+	defer signal.Stop(signals)
+	watchDone := make(chan struct{})
+	go func() {
+		defer close(watchDone)
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-signals:
+				w, h, err := term.GetSize(fd)
+				if err != nil || w < 1 || h < 1 {
+					continue
+				}
+				queue.update(remotecommand.TerminalSize{Width: uint16(w), Height: uint16(h)})
+			}
+		}
+	}()
+	defer func() {
+		cancel()
+		close(queue.done)
+		<-watchDone
+	}()
+	err = c.client.Exec(ctx, c.pod.Namespace, c.pod.Name, c.container, kube.ExecOptions{
+		Stdin:  os.Stdin,
+		Stdout: os.Stdout,
+		Stderr: os.Stderr,
+		Tty:    true,
+		Size:   queue,
+	})
+	if err != nil {
+		return fmt.Errorf("sesión exec (%s): %w", c.header(), err)
+	}
+	return nil
+}
+
+func (c *execCommand) header() string {
+	return fmt.Sprintf("Cluster %s, namespace %s, pod %s, contenedor %s", c.cluster, c.pod.Namespace, c.pod.Name, c.container)
+}
+
+func (c *execCommand) SetStdin(io.Reader)  {}
+func (c *execCommand) SetStdout(io.Writer) {}
+func (c *execCommand) SetStderr(io.Writer) {}
+
+type terminalSizeQueue struct {
+	sizes chan remotecommand.TerminalSize
+	done  chan struct{}
+}
+
+func (q *terminalSizeQueue) Next() *remotecommand.TerminalSize {
+	select {
+	case size := <-q.sizes:
+		return &size
+	case <-q.done:
+		return nil
+	}
+}
+
+func (q *terminalSizeQueue) update(size remotecommand.TerminalSize) {
+	if q.sizes == nil || q.done == nil {
+		return
+	}
+	select {
+	case <-q.done:
+		return
+	default:
+	}
+	select {
+	case q.sizes <- size:
+	default:
+		select {
+		case <-q.sizes:
+		default:
+		}
+		select {
+		case q.sizes <- size:
+		default:
+		}
 	}
 }
 

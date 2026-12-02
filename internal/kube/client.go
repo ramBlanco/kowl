@@ -4,11 +4,13 @@ import (
 	"fmt"
 
 	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
 )
 
 type Client struct {
-	cs          *kubernetes.Clientset
+	cs          kubernetes.Interface
+	restConfig  *rest.Config
 	clusters    []ClusterInfo
 	Kubeconfig  string
 	Cluster     string
@@ -53,5 +55,5 @@ func NewClient(kubeconfig, cluster string) (*Client, error) {
 		}
 	}
 
-	return &Client{cs: cs, clusters: clusters, Kubeconfig: kubeconfig, Cluster: id, ClusterInfo: selected}, nil
+	return &Client{cs: cs, restConfig: restCfg, clusters: clusters, Kubeconfig: kubeconfig, Cluster: id, ClusterInfo: selected}, nil
 }

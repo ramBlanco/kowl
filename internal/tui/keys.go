@@ -10,7 +10,13 @@ import (
 )
 
 func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
-	if msg.String() == "ctrl+c" || msg.String() == "q" && m.view == viewPods {
+	if msg.String() == "q" && m.view == viewPods {
+		if m.followCancel != nil {
+			m.followCancel()
+		}
+		return m, tea.Quit
+	}
+	if msg.String() == "ctrl+c" && m.view == viewPods {
 		if m.followCancel != nil {
 			m.followCancel()
 		}
@@ -20,13 +26,23 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 	switch m.view {
 	case viewPods:
 		switch msg.String() {
-		case "l", "d":
+		case "l", "d", "e":
 			pod, ok := m.selectedPod()
 			if !ok {
 				m.err = fmt.Errorf("seleccioná un pod primero")
 				return m, nil
 			}
 			m.err = nil
+			if msg.String() == "e" {
+				if m.client == nil {
+					m.err = fmt.Errorf("cliente Kubernetes no disponible")
+					return m, nil
+				}
+				m.execPod = pod
+				m.view = viewContainers
+				m.loading = true
+				return m, m.loadExecContainers(pod)
+			}
 			m.textPod = pod
 			m.view = viewText
 			m.textLoading = true
@@ -58,6 +74,41 @@ func (m Model) updateKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.table, cmd = m.table.Update(msg)
 		return m, cmd
+	case viewContainers:
+		switch msg.String() {
+		case "esc":
+			m.view = viewPods
+			m.loading = false
+			m.err = nil
+			return m, nil
+		case "up", "k":
+			if m.containerIdx > 0 {
+				m.containerIdx--
+			}
+			return m, nil
+		case "down", "j":
+			if m.containerIdx < len(m.containers)-1 {
+				m.containerIdx++
+			}
+			return m, nil
+		case "enter":
+			if m.containerIdx < 0 || m.containerIdx >= len(m.containers) {
+				return m, nil
+			}
+			container := m.containers[m.containerIdx]
+			if container.State != "Running" {
+				m.err = fmt.Errorf("el contenedor %q no está Running", container.Name)
+				return m, nil
+			}
+			if m.client == nil {
+				m.err = fmt.Errorf("cliente Kubernetes no disponible")
+				return m, nil
+			}
+			m.view = viewPods
+			m.err = nil
+			return m, m.startExec(m.execPod, container.Name)
+		}
+		return m, nil
 	case viewPicker:
 		switch msg.String() {
 		case "esc":

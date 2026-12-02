@@ -2,6 +2,13 @@
 
 Los cambios importantes de kowl se documentan en este archivo.
 
+## [v0.3.0] - 2026-12-02
+
+### Añadido
+
+- Terminal interactiva `/bin/sh` para pods desde `e`, con selección de
+  contenedor, conexión client-go WebSocket/SPDY y permisos RBAC `pods/exec`.
+
 ## [v0.2.0] - 2026-12-01
 
 ### Añadido

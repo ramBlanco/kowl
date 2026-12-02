@@ -22,6 +22,7 @@ const (
 	viewPods view = iota
 	viewPicker
 	viewText
+	viewContainers
 )
 
 type textKind int
@@ -43,10 +44,13 @@ type Model struct {
 	text    viewport.Model
 	spinner spinner.Model
 
-	pickKind    pickKind
-	textKind    textKind
-	textPod     kube.Pod
-	textLoading bool
+	pickKind     pickKind
+	containers   []kube.Container
+	containerIdx int
+	execPod      kube.Pod
+	textKind     textKind
+	textPod      kube.Pod
+	textLoading  bool
 
 	textUpdated time.Time
 
@@ -128,6 +132,42 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.picker.SetItems(items)
 		return m, nil
+	case execContainersMsg:
+		m.loading = false
+		if msg.err != nil {
+			m.view = viewPods
+			m.err = msg.err
+			return m, nil
+		}
+		if len(msg.containers) == 0 {
+			m.view = viewPods
+			m.err = fmt.Errorf("el pod no tiene contenedores regulares")
+			return m, nil
+		}
+		m.execPod = msg.pod
+		m.containers = msg.containers
+		m.containerIdx = 0
+		if len(msg.containers) == 1 {
+			container := msg.containers[0]
+			if container.State != "Running" {
+				m.view = viewPods
+				m.err = fmt.Errorf("el contenedor %q no está Running (estado: %s)", container.Name, container.State)
+				return m, nil
+			}
+			m.err = nil
+			return m, m.startExec(msg.pod, container.Name)
+		}
+		m.view = viewContainers
+		m.err = nil
+		return m, nil
+	case execFinishedMsg:
+		m.view = viewPods
+		m.loading = true
+		m.err = nil
+		if msg.err != nil {
+			m.err = msg.err
+		}
+		return m, tea.Batch(tea.ClearScreen, m.loadPods())
 	case textLoadedMsg:
 		m.textLoading = false
 		if msg.err != nil {
@@ -207,16 +247,19 @@ func (m Model) View() string {
 	var b strings.Builder
 	switch m.view {
 	case viewPods:
-		cluster := m.client.ClusterInfo
-		clusterName := cluster.ID
-		if cluster.Name != "" {
-			clusterName = cluster.Name
-		}
-		marker := ""
-		if cluster.EKS {
-			marker = " · EKS " + cluster.Region
-		} else if cluster.K3D {
-			marker = " · k3d local"
+		clusterName := "cluster actual"
+		var marker string
+		if m.client != nil {
+			cluster := m.client.ClusterInfo
+			clusterName = cluster.ID
+			if cluster.Name != "" {
+				clusterName = cluster.Name
+			}
+			if cluster.EKS {
+				marker = " · EKS " + cluster.Region
+			} else if cluster.K3D {
+				marker = " · k3d local"
+			}
 		}
 		fmt.Fprintf(&b, "%s  %s\n", mascotView(), titleStyle.Render("kowl "+appversion.Value+"  /  "+clusterName+marker))
 		fmt.Fprintf(&b, "Namespace: %s\n\n", m.namespace)
@@ -231,7 +274,7 @@ func (m Model) View() string {
 		if m.err != nil {
 			fmt.Fprintf(&b, "\n%s\n", errStyle.Render(m.err.Error()))
 		}
-		b.WriteString("\n" + helpStyle.Render("↑/↓ navegar  l logs  d detalle  n namespace  c cluster  r actualizar  q salir"))
+		b.WriteString("\n" + helpStyle.Render("↑/↓ navegar  l logs  d detalle  e exec  n namespace  c cluster  r actualizar  q salir"))
 	case viewPicker:
 		title := "Seleccionar namespace"
 		if m.pickKind == pickCluster {
@@ -239,6 +282,27 @@ func (m Model) View() string {
 		}
 		fmt.Fprintf(&b, "%s\n\n%s", titleStyle.Render(title), m.picker.View())
 		b.WriteString("\n" + helpStyle.Render("↑/↓ mover  / filtrar  enter elegir  esc volver"))
+	case viewContainers:
+		fmt.Fprintf(&b, "%s  Namespace: %s · Pod: %s\n\n", titleStyle.Render("Seleccionar contenedor"), m.execPod.Namespace, m.execPod.Name)
+		if m.loading {
+			fmt.Fprintf(&b, "%s Cargando contenedores…\n", m.spinner.View())
+		} else {
+			for i, container := range m.containers {
+				marker := "  "
+				if i == m.containerIdx {
+					marker = "› "
+				}
+				stateStyle := helpStyle
+				if container.State != "Running" {
+					stateStyle = errStyle
+				}
+				fmt.Fprintf(&b, "%s%-30s %s\n", marker, container.Name, stateStyle.Render(container.State))
+			}
+		}
+		if m.err != nil {
+			fmt.Fprintf(&b, "\n%s\n", errStyle.Render(m.err.Error()))
+		}
+		b.WriteString("\n" + helpStyle.Render("↑/↓ mover  enter elegir  esc volver"))
 	case viewText:
 		title := "Detalle"
 		if m.textKind == textLogs {

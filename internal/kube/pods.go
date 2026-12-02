@@ -38,6 +38,14 @@ func (c *Client) ListPods(ctx context.Context, namespace string) ([]Pod, error) 
 	return pods, nil
 }
 
+func (c *Client) Pod(ctx context.Context, namespace, name string) (*corev1.Pod, error) {
+	pod, err := c.cs.CoreV1().Pods(namespace).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("obteniendo pod: %w", err)
+	}
+	return pod, nil
+}
+
 func toPod(p *corev1.Pod) Pod {
 	var restarts int32
 	ready := 0

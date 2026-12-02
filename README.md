@@ -13,6 +13,8 @@ detección de clusters de Amazon EKS y soporte para clusters locales k3d.
 -   Listado y navegación de pods.
 -   Consulta de logs de un pod (hasta las últimas 500 líneas por
     contenedor).
+-   Terminal interactiva (`exec`) en contenedores de pods mediante
+    Kubernetes client-go, sin depender de `kubectl`.
 -   Seguimiento de logs en vivo (*follow*).
 -   Vista detallada de un pod: datos generales, contenedores,
     condiciones y eventos.
@@ -34,6 +36,10 @@ detección de clusters de Amazon EKS y soporte para clusters locales k3d.
         `AWS_PROFILE`.
     -   Permisos necesarios para acceder al cluster y consultar sus
         recursos.
+-   Para usar `exec`, el usuario de Kubernetes debe tener permiso RBAC
+    `create` sobre el subrecurso `pods/exec` en el namespace del pod. Kowl
+    usa la autenticación y permisos existentes del `kubeconfig`; no solicita
+    permisos adicionales.
 
 ## Uso
 
@@ -131,6 +137,10 @@ elegilo con `c` en la TUI o pasalo en `--cluster`.
                                       contenedores, condiciones y
                                       eventos.
 
+  `e`                                 Abrir una terminal `/bin/sh` en un
+                                      contenedor del pod. Si hay varios,
+                                      elegir uno Running con flechas y Enter.
+
   `n`                                 Abrir el selector de namespace.
 
   `c`                                 Abrir el selector de cluster del
@@ -173,6 +183,25 @@ elegilo con `c` en la TUI o pasalo en `--cluster`.
   `Esc` / `q`                         Volver a la vista de pods.
   -----------------------------------------------------------------------
 
+### Terminal interactiva (Exec)
+
+Presioná `e` en la vista de pods. Un pod con un solo contenedor Running lo
+selecciona automáticamente; si tiene varios, Kowl muestra nombre y estado
+para elegir con `↑`/`↓` y `Enter`. `Esc` cancela el selector. La sesión se
+ejecuta directamente contra Kubernetes y vuelve a la interfaz cuando termina
+el shell. La cabecera de la terminal indica los atajos: `Ctrl+D` termina
+`/bin/sh`; `Ctrl+C` se envía al proceso remoto y normalmente interrumpe el
+proceso activo.
+
+El contenedor debe estar Running y disponer de `/bin/sh`. Imágenes distroless
+o mínimas sin ese shell no permiten abrir la terminal; Kowl no instala ni
+modifica herramientas dentro del contenedor.
+
+La sesión requiere una terminal local interactiva (TTY); el terminal se pone
+temporalmente en modo raw y se restaura al regresar a Kowl. El tamaño se
+actualiza cuando cambia la ventana. Para salir del shell y volver a Kowl,
+usá `Ctrl+D` (o escribí `exit`).
+
 ### Atajo global
 
   Tecla      Acción
@@ -191,6 +220,7 @@ elegilo con `c` en la TUI o pasalo en `--cluster`.
     │   ├── pods.go
     │   ├── namespaces.go
     │   ├── logs.go
+    │   ├── exec.go
     │   └── describe.go
     └── tui/
         ├── model.go
