@@ -21,7 +21,12 @@ detección de clusters de Amazon EKS y soporte para clusters locales k3d.
 -   Selección de namespace.
 -   Selección de cluster desde el `kubeconfig`, priorizando clusters EKS
     e identificándolos por nombre y región, y contextos k3d locales.
+-   Selección de perfiles AWS, inicio de sesión SSO si hace falta y
+    descubrimiento de clusters EKS asociados al perfil.
+-   Acceso a EKS mediante un kubeconfig temporal privado de Kowl, sin
+    modificar el kubeconfig habitual del usuario.
 -   Refresco de la información.
+-   Security Inspector: pantalla inicial para la futura gestión de Kubescape.
 -   Interfaz de terminal construida con [Bubble
     Tea](https://github.com/charmbracelet/bubbletea).
 
@@ -31,9 +36,10 @@ detección de clusters de Amazon EKS y soporte para clusters locales k3d.
 -   Una terminal interactiva (TTY).
 -   Acceso a un cluster de Kubernetes mediante el `kubeconfig`.
 -   Para clusters EKS:
-    -   AWS CLI instalada.
-    -   Sesión de AWS activa mediante `aws sso login` o la variable
-        `AWS_PROFILE`.
+    -   AWS CLI instalada y disponible en `PATH`.
+    -   Perfiles configurados en `~/.aws/config` o
+        `~/.aws/credentials`. Para perfiles SSO, Kowl reutiliza una sesión
+        vigente y ofrece ejecutar `aws sso login` cuando sea necesario.
     -   Permisos necesarios para acceder al cluster y consultar sus
         recursos.
 -   Para usar `exec`, el usuario de Kubernetes debe tener permiso RBAC
@@ -120,6 +126,13 @@ cluster local de k3d, incorporá su contexto al `kubeconfig` habitual con
 `k3d kubeconfig merge <nombre> --kubeconfig-switch-context`; después
 elegilo con `c` en la TUI o pasalo en `--cluster`.
 
+Para acceder a EKS desde Kowl, presioná `a`, elegí un perfil AWS y luego
+un cluster. Kowl valida la sesión existente; si no está disponible, ejecuta
+`aws sso login --profile <perfil>` en la terminal y continúa al finalizar.
+La región se toma de la configuración del perfil. El acceso al EKS usa un
+kubeconfig temporal con permisos restringidos, que Kowl elimina al cerrar
+normalmente. No se modifica `~/.kube/config` ni su `current-context`.
+
 ## Funcionalidades y atajos de teclado
 
 ### Vista de pods
@@ -143,10 +156,13 @@ elegilo con `c` en la TUI o pasalo en `--cluster`.
 
   `n`                                 Abrir el selector de namespace.
 
-  `c`                                 Abrir el selector de cluster del
-                                      `kubeconfig` (EKS primero, luego
-                                      k3d local; muestra nombre y región
-                                      para EKS).
+   `c`                                 Abrir el selector de cluster del
+                                       `kubeconfig` (EKS primero, luego
+                                       k3d local; muestra nombre y región
+                                       para EKS).
+
+   `a`                                 Seleccionar perfil AWS, autenticarse
+                                       con SSO si hace falta y elegir un EKS.
 
   `r`                                 Refrescar la información.
 
@@ -207,6 +223,17 @@ usá `Ctrl+D` (o escribí `exit`).
   Tecla      Acción
   ---------- -------------------------
   `Ctrl+C`   Salir de la aplicación.
+
+### Security Inspector
+
+Desde la vista de pods, presioná `s` para abrir Security Inspector. Esta fase
+incluye únicamente la pantalla inicial y navegación; la integración,
+descarga y verificación de Kubescape quedan para una fase posterior. `r`
+actualiza el estado de presentación y `Esc` regresa a pods.
+
+La pantalla informa que Kubescape no está instalado, muestra la versión
+objetivo de diseño (`v4.0.19`) y deja explícito que los artefactos de seguridad
+no están inicializados. No descarga dependencias ni ejecuta análisis.
 
 ## Estructura del proyecto
 

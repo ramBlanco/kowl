@@ -2,6 +2,22 @@
 
 Los cambios importantes de kowl se documentan en este archivo.
 
+## [v0.3.2] - 2026-12-12
+
+### Añadido
+
+- Selector de perfiles AWS desde la TUI mediante la tecla `a`.
+- Validación de la sesión AWS con `aws sts get-caller-identity`.
+- Inicio interactivo de AWS SSO con `aws sso login --profile` cuando la
+  sesión del perfil seleccionado no está disponible.
+- Descubrimiento y selección de clusters EKS utilizando el perfil AWS elegido.
+- Acceso a EKS mediante un kubeconfig temporal y privado de Kowl, usando
+  `aws eks get-token --profile`, sin modificar el kubeconfig habitual ni su
+  `current-context`.
+- Limpieza del kubeconfig temporal al cambiar de cluster o cerrar la aplicación.
+- Pruebas unitarias para perfiles AWS, kubeconfig temporal y transiciones del
+  perfil seleccionado en la TUI.
+
 ## [v0.3.1] - 2026-12-02
 
 ### Corregido

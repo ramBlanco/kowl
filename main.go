@@ -44,6 +44,12 @@ func run() error {
 		return err
 	}
 
-	_, err = tea.NewProgram(tui.New(client, *namespaces), tea.WithAltScreen()).Run()
+	model := tui.New(client, *namespaces)
+	finalModel, err := tea.NewProgram(model, tea.WithAltScreen()).Run()
+	if cleanupModel, ok := finalModel.(interface{ Close() error }); ok {
+		if cleanupErr := cleanupModel.Close(); err == nil {
+			err = cleanupErr
+		}
+	}
 	return err
 }

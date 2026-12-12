@@ -12,6 +12,7 @@ import (
 	"github.com/charmbracelet/bubbles/viewport"
 	tea "github.com/charmbracelet/bubbletea"
 
+	"kowl/internal/aws"
 	"kowl/internal/kube"
 	appversion "kowl/internal/version"
 )
@@ -23,6 +24,7 @@ const (
 	viewPicker
 	viewText
 	viewContainers
+	viewSecurity
 )
 
 type textKind int
@@ -35,9 +37,8 @@ const (
 type Model struct {
 	client    *kube.Client
 	namespace string
-
-	view view
-	pods []kube.Pod
+	view      view
+	pods      []kube.Pod
 
 	table   table.Model
 	picker  list.Model
@@ -60,11 +61,18 @@ type Model struct {
 	followCancel context.CancelFunc
 	logLines     []string
 
-	loading   bool
-	loadLabel string
-	err       error
-	width     int
-	height    int
+	loading         bool
+	loadLabel       string
+	err             error
+	securityState   securityState
+	securityPath    string
+	securityBusy    bool
+	securityMessage string
+	awsProfile      string
+	eksClusters     []aws.EKSCluster
+	eksCleanup      func() error
+	width           int
+	height          int
 }
 
 func New(client *kube.Client, namespace string) Model {
@@ -94,10 +102,6 @@ func New(client *kube.Client, namespace string) Model {
 	return m
 }
 
-func (m Model) Init() tea.Cmd {
-	return tea.Batch(m.spinner.Tick, m.loadPods())
-}
-
 func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
@@ -106,12 +110,14 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case spinner.TickMsg:
 		var cmd tea.Cmd
 		m.spinner, cmd = m.spinner.Update(msg)
-		if m.loading || m.textLoading {
+		if m.loading || m.textLoading || (m.view == viewSecurity && m.securityBusy) {
 			return m, cmd
 		}
 		return m, cmd
 	case podsLoadedMsg:
 		m.loading = false
+		m.loadLabel = ""
+		m.loadLabel = ""
 		if msg.err != nil {
 			m.err = msg.err
 		} else {
@@ -121,6 +127,7 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case itemsLoadedMsg:
 		m.loading = false
+		m.loadLabel = ""
 		if msg.err != nil {
 			m.err = msg.err
 			return m, nil
@@ -132,8 +139,41 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.picker.SetItems(items)
 		return m, nil
+	case awsProfilesLoadedMsg:
+		m.loading = false
+		m.loadLabel = ""
+		if msg.err != nil {
+			m.view = viewPods
+			m.err = msg.err
+			return m, nil
+		}
+		if len(msg.items) == 0 {
+			m.view = viewPods
+			m.err = fmt.Errorf("no se encontraron perfiles AWS en la configuración local")
+			return m, nil
+		}
+		items := make([]list.Item, 0, len(msg.items))
+		for _, it := range msg.items {
+			items = append(items, item{value: it.value, label: it.label})
+		}
+		m.picker.SetItems(items)
+		return m, nil
+	case awsProfileValidatedMsg:
+		m.loading = true
+		m.loadLabel = "Consultando clusters EKS…"
+		m.awsProfile = msg.profile
+		return m, m.loadEKSClusters(msg.profile)
+	case ssoLoginRequiredMsg:
+		m.loading = false
+		m.loadLabel = ""
+		m.loading = true
+		m.loadLabel = "Esperando autenticación AWS SSO…"
+		m.view = viewPods
+		m.err = nil
+		return m, m.startSSOLogin(msg.profile)
 	case execContainersMsg:
 		m.loading = false
+		m.loadLabel = ""
 		if msg.err != nil {
 			m.view = viewPods
 			m.err = msg.err
@@ -163,11 +203,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case execFinishedMsg:
 		m.view = viewPods
 		m.loading = true
+		m.loadLabel = "Cargando pods…"
 		m.err = nil
 		if msg.err != nil {
 			m.err = msg.err
 		}
 		return m, tea.Batch(tea.ClearScreen, m.loadPods())
+	case securityCheckFinishedMsg:
+		if m.view != viewSecurity {
+			return m, nil
+		}
+		m.securityBusy = false
+		m.securityState = msg.state
+		m.securityPath = msg.path
+		m.securityMessage = ""
+		m.err = nil
+		return m, nil
 	case textLoadedMsg:
 		m.textLoading = false
 		if msg.err != nil {
@@ -181,17 +232,98 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case clusterSwitchedMsg:
 		m.loading = false
+		m.loadLabel = ""
 		if msg.err != nil {
 			m.err = msg.err
 			m.view = viewPods
 		} else {
+			if m.eksCleanup != nil {
+				_ = m.eksCleanup()
+				m.eksCleanup = nil
+			}
 			m.client = msg.client
+			m.awsProfile = ""
 			m.namespace = allNamespaces
 			m.view = viewPods
 			m.err = nil
-			return m, m.loadPods()
+			if m.client != nil {
+				return m, m.loadPods()
+			}
+			m.setPods(nil)
+			return m, nil
 		}
 		return m, nil
+	case eksProfileReadyMsg:
+		m.loading = false
+		m.loadLabel = ""
+		if msg.err != nil {
+			m.awsProfile = ""
+			m.view = viewPods
+			m.err = msg.err
+			return m, nil
+		}
+		if len(msg.items) == 0 {
+			m.awsProfile = ""
+			m.view = viewPods
+			m.err = fmt.Errorf("no se encontraron clusters EKS para el perfil %q", msg.profile)
+			return m, nil
+		}
+		m.awsProfile = msg.profile
+		m.eksClusters = msg.clusters
+		m.picker = newPicker("Clusters EKS · " + msg.profile)
+		pickerItems := make([]list.Item, 0, len(msg.items))
+		for _, it := range msg.items {
+			pickerItems = append(pickerItems, item{value: it.value, label: it.label})
+		}
+		m.picker.SetItems(pickerItems)
+		m.pickKind = pickEKSCluster
+		m.view = viewPicker
+		m.err = nil
+		return m, nil
+	case eksClusterSelectedMsg:
+		m.loading = false
+		m.loadLabel = ""
+		if msg.err != nil {
+			if msg.cleanup != nil {
+				_ = msg.cleanup()
+			}
+			m.view = viewPods
+			m.err = msg.err
+			return m, nil
+		}
+		if msg.client == nil || msg.cleanup == nil {
+			if msg.cleanup != nil {
+				_ = msg.cleanup()
+			}
+			m.view = viewPods
+			m.err = fmt.Errorf("no se pudo inicializar el acceso temporal a EKS")
+			return m, nil
+		}
+		if m.eksCleanup != nil {
+			_ = m.eksCleanup()
+			m.eksCleanup = nil
+		}
+		m.client = msg.client
+		m.eksCleanup = msg.cleanup
+		m.namespace = allNamespaces
+		m.awsProfile = msg.profile
+		m.view = viewPods
+		m.err = nil
+		return m, m.loadPods()
+	case ssoLoginFinishedMsg:
+		m.loading = false
+		m.loadLabel = ""
+		if msg.err != nil {
+			m.awsProfile = ""
+			m.view = viewPods
+			m.err = fmt.Errorf("no se pudo autenticar el perfil %q: %w", msg.profile, msg.err)
+			return m, nil
+		}
+		m.err = nil
+		m.loading = true
+		m.loadLabel = "Consultando clusters EKS…"
+		m.awsProfile = msg.profile
+		return m, m.loadEKSClusters(msg.profile)
 	case followStartedMsg:
 		if msg.gen != m.followGen {
 			return m, nil
@@ -239,6 +371,8 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		var cmd tea.Cmd
 		m.text, cmd = m.text.Update(msg)
 		return m, cmd
+	case viewSecurity:
+		return m, nil
 	}
 	return m, nil
 }
@@ -260,11 +394,17 @@ func (m Model) View() string {
 			} else if cluster.K3D {
 				marker = " · k3d local"
 			}
+		} else if m.awsProfile != "" {
+			clusterName = "AWS " + m.awsProfile
 		}
 		fmt.Fprintf(&b, "%s  %s\n", mascotView(), titleStyle.Render("kowl "+appversion.Value+"  /  "+clusterName+marker))
 		fmt.Fprintf(&b, "Namespace: %s\n\n", m.namespace)
 		if m.loading {
-			fmt.Fprintf(&b, "%s Cargando pods…\n", m.spinner.View())
+			label := m.loadLabel
+			if label == "" {
+				label = "Cargando pods…"
+			}
+			fmt.Fprintf(&b, "%s %s\n", m.spinner.View(), label)
 		} else {
 			b.WriteString(m.table.View())
 			if len(m.pods) == 0 && m.err == nil {
@@ -274,14 +414,27 @@ func (m Model) View() string {
 		if m.err != nil {
 			fmt.Fprintf(&b, "\n%s\n", errStyle.Render(m.err.Error()))
 		}
-		b.WriteString("\n" + helpStyle.Render("↑/↓ navegar  l logs  d detalle  e exec  n namespace  c cluster  r actualizar  q salir"))
+		b.WriteString("\n" + helpStyle.Render("↑/↓ navegar  l logs  d detalle  e exec  n namespace  c cluster  a AWS/EKS  s Security Inspector  r actualizar  q salir"))
+	case viewSecurity:
+		return m.securityView()
 	case viewPicker:
 		title := "Seleccionar namespace"
 		if m.pickKind == pickCluster {
 			title = "Seleccionar cluster"
+		} else if m.pickKind == pickAWSProfile {
+			title = "Seleccionar perfil AWS"
+		} else if m.pickKind == pickEKSCluster {
+			title = "Seleccionar cluster EKS"
 		}
 		fmt.Fprintf(&b, "%s\n\n%s", titleStyle.Render(title), m.picker.View())
 		b.WriteString("\n" + helpStyle.Render("↑/↓ mover  / filtrar  enter elegir  esc volver"))
+		if m.loading {
+			label := m.loadLabel
+			if label == "" {
+				label = "Cargando…"
+			}
+			b.WriteString("\n" + m.spinner.View() + " " + label)
+		}
 	case viewContainers:
 		fmt.Fprintf(&b, "%s  Namespace: %s · Pod: %s\n\n", titleStyle.Render("Seleccionar contenedor"), m.execPod.Namespace, m.execPod.Name)
 		if m.loading {
@@ -327,6 +480,19 @@ func (m Model) View() string {
 		b.WriteString("\n" + helpStyle.Render(help))
 	}
 	return b.String()
+}
+
+func (m Model) Init() tea.Cmd {
+	return tea.Batch(m.spinner.Tick, m.loadPods())
+}
+
+func (m Model) Close() error {
+	if m.eksCleanup == nil {
+		return nil
+	}
+	err := m.eksCleanup()
+	m.eksCleanup = nil
+	return err
 }
 
 func (m *Model) selectedPod() (kube.Pod, bool) {

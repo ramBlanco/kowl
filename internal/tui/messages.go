@@ -1,6 +1,9 @@
 package tui
 
-import "kowl/internal/kube"
+import (
+	"kowl/internal/aws"
+	"kowl/internal/kube"
+)
 
 type podsLoadedMsg struct {
 	pods []kube.Pod
@@ -20,6 +23,38 @@ type textLoadedMsg struct {
 type clusterSwitchedMsg struct {
 	client *kube.Client
 	err    error
+}
+
+type eksClusterSelectedMsg struct {
+	client  *kube.Client
+	cleanup func() error
+	profile string
+	err     error
+}
+
+type eksProfileReadyMsg struct {
+	profile  string
+	items    []item
+	clusters []aws.EKSCluster
+	err      error
+}
+
+type awsProfilesLoadedMsg struct {
+	items []item
+	err   error
+}
+
+type awsProfileValidatedMsg struct {
+	profile string
+}
+
+type ssoLoginRequiredMsg struct {
+	profile string
+}
+
+type ssoLoginFinishedMsg struct {
+	profile string
+	err     error
 }
 
 type followStartedMsg struct {
@@ -42,4 +77,9 @@ type execContainersMsg struct {
 
 type execFinishedMsg struct {
 	err error
+}
+
+type securityCheckFinishedMsg struct {
+	state securityState
+	path  string
 }

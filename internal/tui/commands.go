@@ -11,10 +11,17 @@ import (
 	tea "github.com/charmbracelet/bubbletea"
 	"golang.org/x/term"
 	"k8s.io/client-go/tools/remotecommand"
+	"kowl/internal/aws"
 	"kowl/internal/kube"
 )
 
 const requestTimeout = 30 * time.Second
+
+func (m Model) checkSecurityState() tea.Cmd {
+	return func() tea.Msg {
+		return securityCheckFinishedMsg{state: securityNotInstalled, path: "Aún no disponible"}
+	}
+}
 
 func (m Model) loadPods() tea.Cmd {
 	client, namespace := m.client, m.namespace
@@ -48,6 +55,89 @@ func (m Model) loadClusters() tea.Cmd {
 		return itemsLoadedMsg{items: items}
 	}
 }
+
+func (m Model) loadAWSProfiles() tea.Cmd {
+	return func() tea.Msg {
+		profiles, err := aws.ListProfiles()
+		if err != nil {
+			return awsProfilesLoadedMsg{err: err}
+		}
+		return awsProfilesLoadedMsg{items: awsProfileItems(profiles)}
+	}
+}
+
+func (m Model) loadEKSClusters(profile string) tea.Cmd {
+	profilesCmd := func() tea.Msg {
+		if err := aws.ValidateProfile(profile); err != nil {
+			return eksProfileReadyMsg{profile: profile, err: err}
+		}
+		profiles, err := aws.ListProfiles()
+		if err != nil {
+			return eksProfileReadyMsg{profile: profile, err: err}
+		}
+		region := ""
+		for _, candidate := range profiles {
+			if candidate.Name == profile {
+				region = candidate.Region
+				break
+			}
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), requestTimeout)
+		defer cancel()
+		clusters, err := aws.ListEKSClusters(ctx, profile, region)
+		if err != nil {
+			return eksProfileReadyMsg{profile: profile, err: err}
+		}
+		return eksProfileReadyMsg{profile: profile, clusters: clusters, items: eksClusterItems(clusters)}
+	}
+	return profilesCmd
+}
+
+func (m Model) selectEKSCluster(name string) tea.Cmd {
+	profile := m.awsProfile
+	var selected aws.EKSCluster
+	for _, cluster := range m.eksClusters {
+		if cluster.Name == name {
+			selected = cluster
+			break
+		}
+	}
+	return func() tea.Msg {
+		client, cleanup, err := kube.NewEKSClient(selected, profile)
+		return eksClusterSelectedMsg{client: client, cleanup: cleanup, profile: profile, err: err}
+	}
+}
+
+func (m Model) startSSOLogin(profile string) tea.Cmd {
+	return tea.Exec(&awsLoginCommand{profile: profile}, func(err error) tea.Msg {
+		return ssoLoginFinishedMsg{profile: profile, err: err}
+	})
+}
+
+type awsLoginCommand struct {
+	profile string
+	stdin   io.Reader
+	stdout  io.Writer
+	stderr  io.Writer
+}
+
+func (c *awsLoginCommand) Run() error {
+	cmd := aws.Login(c.profile)
+	cmd.Stdin = c.stdin
+	cmd.Stdout = c.stdout
+	cmd.Stderr = c.stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("iniciando sesión SSO para %q: %w", c.profile, err)
+	}
+	if err := aws.ValidateProfile(c.profile); err != nil {
+		return fmt.Errorf("la sesión del perfil %q no pudo validarse: %w", c.profile, err)
+	}
+	return nil
+}
+
+func (c *awsLoginCommand) SetStdin(r io.Reader)  { c.stdin = r }
+func (c *awsLoginCommand) SetStdout(w io.Writer) { c.stdout = w }
+func (c *awsLoginCommand) SetStderr(w io.Writer) { c.stderr = w }
 
 func (m Model) loadText(logs bool) tea.Cmd {
 	client, pod := m.client, m.textPod

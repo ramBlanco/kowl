@@ -4,6 +4,7 @@ import (
 	"fmt"
 
 	"github.com/charmbracelet/bubbles/list"
+	"kowl/internal/aws"
 	"kowl/internal/kube"
 )
 
@@ -14,6 +15,8 @@ type pickKind int
 const (
 	pickNamespace pickKind = iota
 	pickCluster
+	pickAWSProfile
+	pickEKSCluster
 )
 
 type item struct{ value, label string }
@@ -58,6 +61,33 @@ func clusterItems(clusters []kube.ClusterInfo, current string) []item {
 			name += " · actual"
 		}
 		items = append(items, item{value: cluster.ID, label: name})
+	}
+	return items
+}
+
+func awsProfileItems(profiles []aws.Profile) []item {
+	items := make([]item, 0, len(profiles))
+	for _, profile := range profiles {
+		label := profile.Name
+		if profile.Region != "" {
+			label += " · " + profile.Region
+		}
+		items = append(items, item{value: profile.Name, label: label})
+	}
+	return items
+}
+
+func eksClusterItems(clusters []aws.EKSCluster) []item {
+	items := make([]item, 0, len(clusters))
+	for _, cluster := range clusters {
+		label := cluster.Name
+		if cluster.Region != "" {
+			label += " · " + cluster.Region
+		}
+		if cluster.Status != "" {
+			label += " · " + cluster.Status
+		}
+		items = append(items, item{value: cluster.Name, label: label})
 	}
 	return items
 }
