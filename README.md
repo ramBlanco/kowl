@@ -39,7 +39,8 @@ detección de clusters de Amazon EKS y soporte para clusters locales k3d.
     -   AWS CLI instalada y disponible en `PATH`.
     -   Perfiles configurados en `~/.aws/config` o
         `~/.aws/credentials`. Para perfiles SSO, Kowl reutiliza una sesión
-        vigente y ofrece ejecutar `aws sso login` cuando sea necesario.
+        vigente y, si hace falta, inicia la sesión compartida `sso-session`
+        configurada por AWS CLI.
     -   Permisos necesarios para acceder al cluster y consultar sus
         recursos.
 -   Para usar `exec`, el usuario de Kubernetes debe tener permiso RBAC
@@ -127,8 +128,12 @@ cluster local de k3d, incorporá su contexto al `kubeconfig` habitual con
 elegilo con `c` en la TUI o pasalo en `--cluster`.
 
 Para acceder a EKS desde Kowl, presioná `a`, elegí un perfil AWS y luego
-un cluster. Kowl valida la sesión existente; si no está disponible, ejecuta
-`aws sso login --profile <perfil>` en la terminal y continúa al finalizar.
+un cluster. Kowl valida la sesión existente; si no está disponible y el
+perfil referencia una sección `[sso-session ...]`, ejecuta
+`aws sso login --sso-session <sesión>` en la terminal. Así todos los perfiles
+de la organización que compartan la sesión quedan disponibles sin repetir el
+inicio de sesión. Para perfiles SSO antiguos mantiene
+`aws sso login --profile <perfil>`.
 La región se toma de la configuración del perfil. El acceso al EKS usa un
 kubeconfig temporal con permisos restringidos, que Kowl elimina al cerrar
 normalmente. No se modifica `~/.kube/config` ni su `current-context`.

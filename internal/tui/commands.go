@@ -122,7 +122,10 @@ type awsLoginCommand struct {
 }
 
 func (c *awsLoginCommand) Run() error {
-	cmd := aws.Login(c.profile)
+	cmd, err := aws.Login(c.profile)
+	if err != nil {
+		return fmt.Errorf("preparando inicio de sesión SSO para %q: %w", c.profile, err)
+	}
 	cmd.Stdin = c.stdin
 	cmd.Stdout = c.stdout
 	cmd.Stderr = c.stderr

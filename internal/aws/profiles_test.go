@@ -48,3 +48,62 @@ func TestParseProfileFileIgnoresCredentialValuesAndComments(t *testing.T) {
 		t.Fatalf("region = %q, want eu-west-1", got["real"])
 	}
 }
+
+func TestListProfilesReadsSharedSSOSession(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config")
+	if err := os.WriteFile(configPath, []byte(`
+[sso-session organization]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+
+[profile production]
+region = eu-west-1
+sso_session = organization
+sso_auto_populated = true
+sso_account_id = 123456789012
+sso_role_name = AdministratorAccess
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", configPath)
+	t.Setenv("AWS_SHARED_CREDENTIALS_FILE", filepath.Join(dir, "missing-credentials"))
+
+	profiles, err := ListProfiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(profiles) != 2 {
+		t.Fatalf("profiles = %#v, want default and production", profiles)
+	}
+	if profiles[1].Name != "production" ||
+		profiles[1].SSOSession != "organization" ||
+		!profiles[1].SSOAutoPopulated {
+		t.Fatalf("profile = %#v, want production with organization session", profiles[1])
+	}
+}
+
+func TestLoginUsesSharedSSOSession(t *testing.T) {
+	dir := t.TempDir()
+	configPath := filepath.Join(dir, "config")
+	if err := os.WriteFile(configPath, []byte(`
+[sso-session organization]
+sso_start_url = https://example.awsapps.com/start
+sso_region = eu-west-1
+[profile production]
+sso_session = organization
+sso_auto_populated = true
+`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AWS_CONFIG_FILE", configPath)
+
+	cmd, err := Login("production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"sso", "login", "--sso-session", "organization"}
+	if !reflect.DeepEqual(cmd.Args[1:], want) {
+		t.Fatalf("args = %#v, want %#v", cmd.Args[1:], want)
+	}
+}

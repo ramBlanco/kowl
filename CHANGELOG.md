@@ -2,14 +2,24 @@
 
 Los cambios importantes de kowl se documentan en este archivo.
 
+## [v0.3.3] - 2026-12-14
+
+### Cambiado
+
+- Los perfiles AWS SSO que referencian una sesión compartida mediante
+  `sso_session` utilizan `aws sso login --sso-session <sesión>`. Esto permite
+  cambiar entre perfiles de la organización sin repetir el inicio de sesión.
+- Se reconoce la metadata `sso_auto_populated = true` generada en perfiles SSO
+  por AWS CLI.
+
 ## [v0.3.2] - 2026-12-12
 
 ### Añadido
 
 - Selector de perfiles AWS desde la TUI mediante la tecla `a`.
 - Validación de la sesión AWS con `aws sts get-caller-identity`.
-- Inicio interactivo de AWS SSO con `aws sso login --profile` cuando la
-  sesión del perfil seleccionado no está disponible.
+- Inicio interactivo de AWS SSO cuando la sesión del perfil seleccionado no
+  está disponible.
 - Descubrimiento y selección de clusters EKS utilizando el perfil AWS elegido.
 - Acceso a EKS mediante un kubeconfig temporal y privado de Kowl, usando
   `aws eks get-token --profile`, sin modificar el kubeconfig habitual ni su
